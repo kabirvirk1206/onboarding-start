@@ -27,7 +27,7 @@ module tb ();
   wire VGND = 1'b0;
 `endif
 
-  // Replace tt_um_uwasic_onboarding_kabir_virk with your module name:
+ 
   tt_um_uwasic_onboarding_kabir_virk user_project (
 
       // Include power ports for the Gate Level test:

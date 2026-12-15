@@ -13,6 +13,6 @@ module spi_peripheral (
     output reg  [7:0] pwm_duty_cycle
 );
 
-  // TODO: your SPI logic goes here later
+ 
 
 endmodule
