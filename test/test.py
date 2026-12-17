@@ -3,10 +3,13 @@
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import RisingEdge, FallingEdge, Timer, with_timeout # Need for pwn peripheral (discard)
 from cocotb.triggers import ClockCycles
 from cocotb.types import Logic
 from cocotb.types import LogicArray
+from cocotb.utils import get_sim_time  # Need for PWN peripheral (discard)
+ 
+
 
 async def await_half_sclk(dut):
     """Wait for the SCLK signal to go high or low."""
@@ -149,13 +152,128 @@ async def test_spi(dut):
 
     dut._log.info("SPI test completed successfully")
 
+ 
 @cocotb.test()
-async def test_pwm_freq(dut):
-    # Write your test here
+async def test_pwm_freq(dut): #same clock start and reset as previous tests
+    dut._log.info("Start PWM freq test")
+
+    # Set the clock period to 100 ns (10 MHz)
+    clock = Clock(dut.clk, 100, units="ns")
+    cocotb.start_soon(clock.start())
+
+    # Reset
+    dut._log.info("Reset")
+    dut.ena.value = 1
+    ncs = 1
+    bit = 0
+    sclk = 0
+    dut.ui_in.value = ui_in_logicarray(ncs, bit, sclk)
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 5)
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 5)
+
+    #
+    await send_spi_transaction(dut, 1, 0x00, 0x01)  
+    await ClockCycles(dut.clk, 100)
+    await send_spi_transaction(dut, 1, 0x02, 0x01)  
+    await ClockCycles(dut.clk, 100)
+    await send_spi_transaction(dut, 1, 0x04, 0x80)  # duty cycle 
+    await ClockCycles(dut.clk, 100)
+
+    while (int(dut.uo_out.value) & 1) == 1:
+        await ClockCycles(dut.clk, 1)
+    while (int(dut.uo_out.value) & 1) == 0:
+        await ClockCycles(dut.clk, 1)
+        
+    t1 = get_sim_time(units="ns")
+
+    while (int(dut.uo_out.value) & 1) == 1:
+        await ClockCycles(dut.clk, 1)
+    while (int(dut.uo_out.value) & 1) == 0:
+        await ClockCycles(dut.clk, 1)
+    t2 = get_sim_time(units="ns")
+
+    period_ns = t2 - t1
+    measured_freq = 1e9 / period_ns #convert to avoid GHZ
+    assert 2970 <= measured_freq <= 3030
+
     dut._log.info("PWM Frequency test completed successfully")
 
 
 @cocotb.test()
 async def test_pwm_duty(dut):
-    # Write your test here
+    dut._log.info("Start PWM duty test")
+
+    # Set the clock period to 100 ns (10 MHz)
+    clock = Clock(dut.clk, 100, units="ns")
+    cocotb.start_soon(clock.start())
+
+    # Reset
+    dut._log.info("Reset")
+    dut.ena.value = 1
+    ncs = 1
+    bit = 0
+    sclk = 0
+    dut.ui_in.value = ui_in_logicarray(ncs, bit, sclk)
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 5)
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 5)
+
+    #
+    await send_spi_transaction(dut, 1, 0x00, 0x01)  
+    await ClockCycles(dut.clk, 100)
+    await send_spi_transaction(dut, 1, 0x02, 0x01)  
+    await ClockCycles(dut.clk, 100)
+    await send_spi_transaction(dut, 1, 0x04, 0x80)  # duty cycle 
+    await ClockCycles(dut.clk, 100)
+
+    while (int(dut.uo_out.value) & 1) == 1:
+        await ClockCycles(dut.clk, 1)
+    while (int(dut.uo_out.value) & 1) == 0:
+        await ClockCycles(dut.clk, 1)
+        
+    t1 = get_sim_time(units="ns")
+
+    while (int(dut.uo_out.value) & 1) == 1:
+        await ClockCycles(dut.clk, 1)
+    while (int(dut.uo_out.value) & 1) == 0:
+        await ClockCycles(dut.clk, 1)
+    t2 = get_sim_time(units="ns")
+
+    period_ns = t2 - t1 # need period for this test aswell 
+    
+    while (int(dut.uo_out.value) & 1) == 1:
+        await ClockCycles(dut.clk, 1)
+    while (int(dut.uo_out.value) & 1) == 0:
+        await ClockCycles(dut.clk, 1)
+            
+    t_rising_edge = get_sim_time(units="ns")
+    
+    while (int(dut.uo_out.value) & 1) == 0:
+        await ClockCycles(dut.clk, 1)
+    while (int(dut.uo_out.value) & 1) == 1:
+        await ClockCycles(dut.clk, 1)
+                
+    t_falling_edge = get_sim_time(units="ns")
+    
+    high_time = t_falling_edge - t_rising_edge
+    duty_cycle = (high_time / period_ns) * 100
+    assert 49.0 <= duty_cycle <= 51.0 # 1 percent error into consideratoin 
+
+    # 0 duty cycle edge case 
+    await send_spi_transaction(dut, 1, 0x04, 0x00)  
+    await ClockCycles(dut.clk, 10) 
+    for i in range(3500):
+        await ClockCycles(dut.clk, 1)
+        assert (int(dut.uo_out.value) & 1) == 0 # alwats off 
+
+    # 100 duty cycle edge case 
+    await send_spi_transaction(dut, 1, 0x04, 0xFF)
+    await ClockCycles(dut.clk, 10) 
+    for i in range(3500):
+        await ClockCycles(dut.clk, 1) 
+        assert (int(dut.uo_out.value) & 1) == 1 # alwats on
+
     dut._log.info("PWM Duty Cycle test completed successfully")
